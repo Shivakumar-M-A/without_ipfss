@@ -18,7 +18,7 @@ const SENDER_ADDRESS = process.env.SENDER_ADDRESS;
 const SENDER_PRIVATE_KEY = process.env.SENDER_PRIVATE_KEY;
 
 if (!SESSION_SECRET || !CONTRACT_ADDRESS || !SENDER_ADDRESS || !SENDER_PRIVATE_KEY) {
-    console.error("FATAL ERROR: One or more required variables (SESSION_SECRET, CONTRACT_ADDRESS, SENDER_ADDRESS, SENDER_PRIVATE_KEY) are not set in the .env file.");
+    console.error("FATAL ERROR: One or more required variables are not set in the .env file.");
     process.exit(1);
 }
 
@@ -39,21 +39,17 @@ const db = mysql.createPool({
     queueLimit: 0
 }).promise();
 
-// Check Database Connection on Startup
-(async () => {
-  try {
-    await db.query('SELECT 1');
-    console.log('✅ Database connection successful.');
-  } catch (error) {
-    console.error('❌ Database connection failed:', error);
-  }
-})();
-
 // --- BLOCKCHAIN SETUP ---
 const web3 = new Web3(process.env.WEB3_PROVIDER_URL || 'http://127.0.0.1:7545');
-const contractABI = require('./contractabi.json'); // Assumes ABI is in a separate file
+const contractABI = require('./contractabi.json');
 const contract = new web3.eth.Contract(contractABI, CONTRACT_ADDRESS);
-const senderAccount = web3.eth.accounts.privateKeyToAccount(SENDER_PRIVATE_KEY);
+
+// FINAL FIX: Sanitize the private key to ensure it's in the correct format.
+let cleanPrivateKey = SENDER_PRIVATE_KEY.trim();
+if (!cleanPrivateKey.startsWith('0x')) {
+    cleanPrivateKey = '0x' + cleanPrivateKey;
+}
+const senderAccount = web3.eth.accounts.privateKeyToAccount(cleanPrivateKey);
 web3.eth.accounts.wallet.add(senderAccount);
 
 
@@ -81,7 +77,6 @@ app.post('/api/patient/register', async (req, res) => {
         await db.execute('INSERT INTO patients (patient_id, name, password) VALUES (?, ?, ?)', [id, name, hashedPassword]);
         res.status(201).json({ success: true, message: 'Registration successful! Please log in.' });
     } catch (e) {
-        console.error("Patient Registration error:", e);
         if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ success: false, error: 'Email Address (ID) is already in use.' });
         res.status(500).json({ success: false, error: 'Registration failed due to a server error.' });
     }
@@ -95,7 +90,6 @@ app.post('/api/doctor/register', async (req, res) => {
         await db.execute('INSERT INTO doctors (doctor_id, name, password, specialization) VALUES (?, ?, ?, ?)', [id, name, hashedPassword, specialization]);
         res.status(201).json({ success: true, message: 'Doctor registered successfully.' });
     } catch (e) {
-        console.error("Doctor Registration error:", e);
         if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ success: false, error: 'Email Address (ID) is already in use.' });
         res.status(500).json({ success: false, error: 'Registration failed due to a server error.' });
     }
@@ -109,7 +103,6 @@ app.post('/api/hospital/register', async (req, res) => {
         await db.execute('INSERT INTO hospitals (email, name, password) VALUES (?, ?, ?)', [id, name, hashedPassword]);
         res.status(201).json({ success: true, message: 'Hospital registered successfully.' });
     } catch (e) {
-        console.error("Hospital Registration error:", e);
         if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ success: false, error: 'Registration failed. The Email Address is already in use.' });
         res.status(500).json({ success: false, error: 'Registration failed due to a server error.' });
     }
@@ -131,7 +124,6 @@ async function handleUserLogin(req, res, table, dbIdField, userType, formIdField
         const token = jwt.sign({ id: user[dbIdField], name: user.name, type: userType }, SESSION_SECRET, { expiresIn: '8h' });
         res.json({ success: true, token, user: { id: user[dbIdField], name: user.name, type: userType } });
     } catch (e) {
-        console.error(`${userType} Login error:`, e);
         res.status(500).json({ success: false, error: 'Login failed due to a server error.' });
     }
 }
@@ -140,102 +132,106 @@ app.post('/api/patient/login', (req, res) => handleUserLogin(req, res, 'patients
 app.post('/api/doctor/login', (req, res) => handleUserLogin(req, res, 'doctors', 'doctor_id', 'doctor', 'email'));
 app.post('/api/hospital/login', (req, res) => handleUserLogin(req, res, 'hospitals', 'email', 'hospital', 'email'));
 
+// =================================== //
+// === DASHBOARD & APPOINTMENT API === //
+// =================================== //
 
-// ===============================
-// ==== DASHBOARD & API ROUTES ===
-// ===============================
-// FOR DOCTOR DASHBOARD: Fetches appointments for the logged-in doctor
-app.get('/api/doctor/appointments', authenticateToken, async (req, res) => {
-    // Check if the logged-in user is a doctor
-    if (req.user.type !== 'doctor') return res.sendStatus(403); // Forbidden
-
-    try {
-        // NOTE: This assumes you have an 'appointments' table.
-        const [appointments] = await db.query(`
-            SELECT a.id AS consulting_id, p.name AS patient_name, p.gender, a.appointment_time, a.status
-            FROM appointments a
-            JOIN patients p ON a.patient_id = p.patient_id
-            WHERE a.doctor_id = ?
-            ORDER BY a.appointment_time DESC`, 
-            [req.user.id]
-        );
-        res.json(appointments);
-    } catch (error) {
-        console.error("Error fetching doctor appointments:", error);
-        res.status(500).json({ error: 'Failed to fetch appointments.' });
-    }
-});
-
-// FOR HOSPITAL DASHBOARD: Fetches all appointments in the system
-app.get('/api/all-appointments', authenticateToken, async (req, res) => {
-    try {
-        // NOTE: This also assumes you have an 'appointments' table.
-         const [appointments] = await db.query(`
-            SELECT a.id AS appointment_id, p.name AS patient_name, d.name AS doctor_name, a.appointment_time, a.status
-            FROM appointments a
-            JOIN patients p ON a.patient_id = p.patient_id
-            JOIN doctors d ON a.doctor_id = d.doctor_id
-            ORDER BY a.appointment_time DESC`
-        );
-        res.json(appointments);
-    } catch (error) {
-        console.error("Error fetching all appointments:", error);
-        res.status(500).json({ error: 'Failed to fetch appointments.' });
-    }
-});
-// Get a list of all doctors (replaces /api/available-doctors)
 app.get('/api/doctors', authenticateToken, async (req, res) => {
     try {
-        // NOTE: I've standardized table names to be plural. Make sure your table is 'doctors'.
         const [doctors] = await db.query('SELECT doctor_id, name, specialization FROM doctors');
         res.json(doctors);
     } catch (error) {
-        console.error("Error fetching doctors:", error);
         res.status(500).json({ error: 'Failed to fetch doctors.' });
     }
 });
 
+app.get('/api/doctor-details/:id', authenticateToken, async (req, res) => {
+    try {
+        const [rows] = await db.query('SELECT name, specialization FROM doctors WHERE doctor_id = ?', [req.params.id]);
+        if (rows.length === 0) return res.status(404).json({ error: 'Doctor not found' });
+        res.json(rows[0]);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch doctor details.' });
+    }
+});
 
+app.post('/api/appointments', authenticateToken, async (req, res) => {
+    try {
+        const { doctor_id, appointment_time } = req.body;
+        const patient_id = req.user.id;
+        await db.execute('INSERT INTO appointments (patient_id, doctor_id, appointment_time, status) VALUES (?, ?, ?, ?)', [patient_id, doctor_id, appointment_time, 'Pending']);
+        res.status(201).json({ message: 'Appointment booked successfully and is now pending approval.' });
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to book appointment.' });
+    }
+});
 
+app.get('/api/doctor/appointments', authenticateToken, async (req, res) => {
+    if (req.user.type !== 'doctor') return res.sendStatus(403);
+    try {
+        const [appointments] = await db.query(`
+            SELECT a.id AS consulting_id, p.name AS patient_name, p.gender, a.appointment_time, a.status
+            FROM appointments a JOIN patients p ON a.patient_id = p.patient_id
+            WHERE a.doctor_id = ? ORDER BY a.appointment_time DESC`, [req.user.id]);
+        res.json(appointments);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch appointments.' });
+    }
+});
 
-// Get a patient's medical history from the blockchain
+app.get('/api/all-appointments', authenticateToken, async (req, res) => {
+    try {
+        const [appointments] = await db.query(`
+            SELECT a.id AS appointment_id, p.name AS patient_name, d.name AS doctor_name, a.appointment_time, a.status
+            FROM appointments a JOIN patients p ON a.patient_id = p.patient_id JOIN doctors d ON a.doctor_id = d.doctor_id
+            ORDER BY a.appointment_time DESC`);
+        res.json(appointments);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch appointments.' });
+    }
+});
+
+app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
+    try {
+        const { status } = req.body;
+        await db.execute('UPDATE appointments SET status = ? WHERE id = ?', [status, req.params.id]);
+        res.json({ message: `Appointment status updated to ${status}` });
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to update status.' });
+    }
+});
+
+// ===============================
+// ==== BLOCKCHAIN API ROUTES ====
+// ===============================
 app.get('/api/history/:patientId', authenticateToken, async (req, res) => {
     try {
         const patientId = req.params.patientId;
         const records = await contract.methods.getHistory(String(patientId)).call({ from: SENDER_ADDRESS });
         if (!records || records.length === 0) return res.json({ history: [] });
         const results = records.map(rec => ({
-            doctorName: rec.doctorName,
-            disease: rec.disease,
-            data: rec.prescriptionText,
-            timestamp: rec.timestamp.toString(),
+            doctorName: rec.doctorName, disease: rec.disease,
+            data: rec.prescriptionText, timestamp: rec.timestamp.toString(),
         })).reverse();
         res.json({ history: results });
     } catch (e) {
-        console.error("API Error in /api/history:", e);
         res.status(500).json({ error: 'Failed to retrieve history: ' + e.message });
     }
 });
-
-// Add a prescription to the blockchain
 app.post('/api/prescription', authenticateToken, async (req, res) => {
     if (req.user.type !== 'doctor') return res.sendStatus(403);
     try {
         const { patientId, disease, text } = req.body;
         const doctorName = req.user.name;
         if (!patientId || !disease || !text) return res.status(400).json({ error: "patientId, disease, and text are required" });
-        
         const contractMethod = contract.methods.addHistory(String(patientId), doctorName, disease, text);
         const estimatedGas = await contractMethod.estimateGas({ from: SENDER_ADDRESS });
         const receipt = await contractMethod.send({ from: SENDER_ADDRESS, gas: estimatedGas });
-        
         res.json({ success: true, transactionHash: receipt.transactionHash });
     } catch (e) {
-        console.error("API Error in /api/prescription:", e);
         res.status(500).json({ error: 'Blockchain transaction failed: ' + e.message });
     }
 });
-
 
 // ===============================
 // ====== SERVER STARTUP =========

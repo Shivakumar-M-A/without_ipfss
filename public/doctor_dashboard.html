@@ -75,7 +75,7 @@
                 window.location.href = '/doctor_dashboard.html';
             }
 
-            fetch('/api/my-appointments', {
+            fetch('/api/doctor/appointments', {
                 headers: { 'Authorization': `Bearer ${token}` }
             })
             .then(res => {

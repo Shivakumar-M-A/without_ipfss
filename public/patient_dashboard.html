@@ -66,7 +66,7 @@
             window.location.href = '/patient_login.html';
         }
 
-        fetch('/api/available-doctors', {
+        fetch('/api/doctors', {
             headers: { 'Authorization': `Bearer ${token}` }
         })
         .then(response => response.json())
