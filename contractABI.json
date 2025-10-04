@@ -1,4 +1,5 @@
 [
+<<<<<<< HEAD
  
     {
         "inputs": [
@@ -8,10 +9,37 @@
             {"internalType": "string", "name": "_prescriptionText", "type": "string"}
         ],
         "name": "addHistory",
+=======
+    {
+        "inputs": [
+            {
+                "internalType": "string",
+                "name": "_patientId",
+                "type": "string"
+            },
+            {
+                "internalType": "string",
+                "name": "_doctorName",
+                "type": "string"
+            },
+            {
+                "internalType": "string",
+                "name": "_disease",
+                "type": "string"
+            },
+            {
+                "internalType": "string",
+                "name": "_cid",
+                "type": "string"
+            }
+        ],
+        "name": "addPrescription",
+>>>>>>> 0934e72 (Initial commit after modifying project)
         "outputs": [],
         "stateMutability": "nonpayable",
         "type": "function"
     },
+<<<<<<< HEAD
 
    
     {
@@ -30,10 +58,49 @@
                 "internalType": "struct HospitalChain.HistoryRecord[]",
                 "name": "",
                 "type": "tuple[]"
+=======
+    {
+        "inputs": [
+            {
+                "internalType": "string",
+                "name": "",
+                "type": "string"
+            },
+            {
+                "internalType": "uint256",
+                "name": "",
+                "type": "uint256"
+            }
+        ],
+        "name": "records",
+        "outputs": [
+            {
+                "internalType": "string",
+                "name": "doctorName",
+                "type": "string"
+            },
+            {
+                "internalType": "string",
+                "name": "disease",
+                "type": "string"
+            },
+            {
+                "internalType": "string",
+                "name": "cid",
+                "type": "string"
+            },
+            {
+                "internalType": "uint256",
+                "name": "timestamp",
+                "type": "uint256"
+>>>>>>> 0934e72 (Initial commit after modifying project)
             }
         ],
         "stateMutability": "view",
         "type": "function"
     }
+<<<<<<< HEAD
 
+=======
+>>>>>>> 0934e72 (Initial commit after modifying project)
 ]

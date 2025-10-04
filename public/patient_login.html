@@ -36,6 +36,10 @@
       color: #405c77;
       margin-bottom: 12px;
     }
+<<<<<<< HEAD
+=======
+    /* ✅ UPDATED: Input type changed to "text" */
+>>>>>>> 0934e72 (Initial commit after modifying project)
     input[type="text"], input[type="password"] {
       width: 100%;
       padding: 15px;
@@ -82,8 +86,15 @@
     <form id="patient-login-form">
       <label for="name">Name:</label>
       <input type="text" id="name" name="name" placeholder="Enter your name" required />
+<<<<<<< HEAD
       <label for="password">Password:</label>
       <input type="password" id="password" name="password" placeholder="Enter your password" required />
+=======
+      
+      <label for="password">Password:</label>
+      <input type="password" id="password" name="password" placeholder="Enter your password" required />
+      
+>>>>>>> 0934e72 (Initial commit after modifying project)
       <button type="submit">Login</button>
       <p class="error-message" id="error-message"></p>
     </form>
@@ -95,6 +106,10 @@
     document.getElementById('patient-login-form').addEventListener('submit', function(event) {
         event.preventDefault();
         const errorMessage = document.getElementById('error-message');
+<<<<<<< HEAD
+=======
+        errorMessage.textContent = ''; 
+>>>>>>> 0934e72 (Initial commit after modifying project)
         errorMessage.style.display = 'none';
 
         const formData = new FormData(this);
@@ -114,7 +129,10 @@
         .then(data => {
             if (data.token) {
                 localStorage.setItem('token', data.token);
+<<<<<<< HEAD
                 // Redirect to the dashboard upon successful login
+=======
+>>>>>>> 0934e72 (Initial commit after modifying project)
                 window.location.href = '/patient_dashboard.html';
             }
         })
@@ -125,4 +143,8 @@
     });
   </script>
 </body>
+<<<<<<< HEAD
 </html>
+=======
+</html>
+>>>>>>> 0934e72 (Initial commit after modifying project)
