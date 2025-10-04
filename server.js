@@ -82,19 +82,35 @@ app.post('/api/patient/register', async (req, res) => {
     }
 });
 
+// FIX: Correctly register a new doctor with all details from the form
 app.post('/api/doctor/register', async (req, res) => {
     try {
-        const { name, email: id, password, specialization } = req.body;
-        if (!id || !name || !password || !specialization) return res.status(400).json({ success: false, error: 'Missing required fields.' });
+        // ✅ Destructure ALL fields from the registration form body
+        const { name, email, password, contact_number, specialization, hospital_name, availability_status } = req.body;
+
+        // Basic validation
+        if (!email || !name || !password || !specialization) {
+            return res.status(400).json({ success: false, error: 'Missing required fields.' });
+        }
+
         const hashedPassword = await bcrypt.hash(password, 10);
-        await db.execute('INSERT INTO doctors (doctor_id, name, password, specialization) VALUES (?, ?, ?, ?)', [id, name, hashedPassword, specialization]);
+
+        // ✅ Use the correct 'doctor' table and insert into the correct columns
+        // NOTE: We do not insert 'doctor_id' because it's an auto-incrementing field.
+        await db.execute(
+            'INSERT INTO doctor (name, email, password, contact_number, specialization, hospital_name, availability_status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [name, email, hashedPassword, contact_number, specialization, hospital_name, availability_status]
+        );
+
         res.status(201).json({ success: true, message: 'Doctor registered successfully.' });
     } catch (e) {
-        if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ success: false, error: 'Email Address (ID) is already in use.' });
+        if (e.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({ success: false, error: 'Email Address is already in use.' });
+        }
+        console.error("Doctor registration error:", e);
         res.status(500).json({ success: false, error: 'Registration failed due to a server error.' });
     }
 });
-
 app.post('/api/hospital/register', async (req, res) => {
     try {
         const { hospital_name: name, email: id, password } = req.body;
@@ -136,11 +152,17 @@ app.post('/api/hospital/login', (req, res) => handleUserLogin(req, res, 'hospita
 // === DASHBOARD & APPOINTMENT API === //
 // =================================== //
 
+// FIX: Corrected table name and added columns for the patient dashboard
 app.get('/api/doctors', authenticateToken, async (req, res) => {
     try {
-        const [doctors] = await db.query('SELECT doctor_id, name, specialization FROM doctors');
+        // ✅ SELECTS the missing hospital_name and availability_status columns
+        // ✅ USES the correct 'doctor' table name
+        const [doctors] = await db.query(
+            'SELECT doctor_id, name, specialization, hospital_name, availability_status FROM doctor'
+        );
         res.json(doctors);
     } catch (error) {
+        console.error("Error in /api/doctors:", error);
         res.status(500).json({ error: 'Failed to fetch doctors.' });
     }
 });
@@ -166,37 +188,68 @@ app.post('/api/appointments', authenticateToken, async (req, res) => {
     }
 });
 
+// FIX: Corrected query for the doctor's appointments view
 app.get('/api/doctor/appointments', authenticateToken, async (req, res) => {
     if (req.user.type !== 'doctor') return res.sendStatus(403);
     try {
+        // ✅ USES correct 'appointment' and 'patient' table names
+        // ✅ SELECTS patient_id needed for action links
+        // ✅ SELECTS consulting_id directly
         const [appointments] = await db.query(`
-            SELECT a.id AS consulting_id, p.name AS patient_name, p.gender, a.appointment_time, a.status
-            FROM appointments a JOIN patients p ON a.patient_id = p.patient_id
-            WHERE a.doctor_id = ? ORDER BY a.appointment_time DESC`, [req.user.id]);
+            SELECT 
+                a.consulting_id, 
+                p.patient_id,
+                p.name AS patient_name, 
+                p.gender, 
+                a.appointment_time, 
+                a.status
+            FROM appointment a 
+            JOIN patient p ON a.patient_id = p.patient_id
+            WHERE a.doctor_id = ? AND a.status = 'Approved' 
+            ORDER BY a.appointment_time DESC`, [req.user.id]
+        );
         res.json(appointments);
     } catch (error) {
+        console.error("Error in /api/doctor/appointments:", error);
         res.status(500).json({ error: 'Failed to fetch appointments.' });
     }
 });
 
+// FIX: Corrected query for the hospital dashboard to view all appointments
 app.get('/api/all-appointments', authenticateToken, async (req, res) => {
     try {
+        // ✅ USES correct 'appointment', 'patient', and 'doctor' table names
+        // ✅ SELECTS appointment_id correctly
         const [appointments] = await db.query(`
-            SELECT a.id AS appointment_id, p.name AS patient_name, d.name AS doctor_name, a.appointment_time, a.status
-            FROM appointments a JOIN patients p ON a.patient_id = p.patient_id JOIN doctors d ON a.doctor_id = d.doctor_id
+            SELECT 
+                a.appointment_id, 
+                p.name AS patient_name, 
+                d.name AS doctor_name, 
+                a.appointment_time, 
+                a.status
+            FROM appointment a 
+            JOIN patient p ON a.patient_id = p.patient_id 
+            JOIN doctor d ON a.doctor_id = d.doctor_id
             ORDER BY a.appointment_time DESC`);
         res.json(appointments);
     } catch (error) {
+        console.error("Error in /api/all-appointments:", error);
         res.status(500).json({ error: 'Failed to fetch appointments.' });
     }
 });
 
+// FIX: Correctly update an appointment's status
 app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
     try {
         const { status } = req.body;
-        await db.execute('UPDATE appointments SET status = ? WHERE id = ?', [status, req.params.id]);
+        const { id } = req.params; // Get appointment ID from URL parameter
+
+        // ✅ Use the correct 'appointment' table and 'appointment_id' column
+        await db.execute('UPDATE appointment SET status = ? WHERE appointment_id = ?', [status, id]);
+        
         res.json({ message: `Appointment status updated to ${status}` });
     } catch (error) {
+        console.error("Error updating status:", error);
         res.status(500).json({ error: 'Failed to update status.' });
     }
 });
